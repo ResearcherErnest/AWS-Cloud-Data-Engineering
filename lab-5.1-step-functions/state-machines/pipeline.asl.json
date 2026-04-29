@@ -1,0 +1,92 @@
+{
+  "Comment": "Data pipeline: Validate -> Run ETL -> Notify",
+  "StartAt": "ValidateInput",
+  "States": {
+    "ValidateInput": {
+      "Type": "Task",
+      "Resource": "${validate_lambda_arn}",
+      "Comment": "Check that source S3 path exists and has files",
+      "ResultPath": "$.validation",
+      "Next": "ValidationPassed?",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "ValidationFailed",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "ValidationPassed?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validation.valid",
+          "BooleanEquals": true,
+          "Next": "RunETL"
+        }
+      ],
+      "Default": "ValidationFailed"
+    },
+    "RunETL": {
+      "Type": "Task",
+      "Resource": "${run_etl_lambda_arn}",
+      "Comment": "Trigger the Glue PySpark job and wait for completion",
+      "ResultPath": "$.etl",
+      "TimeoutSeconds": 1800,
+      "Next": "ETLSucceeded?",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "ETLFailed",
+          "ResultPath": "$.error"
+        }
+      ]
+    },
+    "ETLSucceeded?": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.etl.status",
+          "StringEquals": "SUCCEEDED",
+          "Next": "NotifySuccess"
+        }
+      ],
+      "Default": "ETLFailed"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "${notify_lambda_arn}",
+      "Parameters": {
+        "status": "SUCCESS",
+        "message": "Data pipeline completed successfully",
+        "input.$": "$"
+      },
+      "End": true
+    },
+    "ValidationFailed": {
+      "Type": "Task",
+      "Resource": "${notify_lambda_arn}",
+      "Parameters": {
+        "status": "FAILED",
+        "stage": "validation",
+        "input.$": "$"
+      },
+      "Next": "PipelineFailed"
+    },
+    "ETLFailed": {
+      "Type": "Task",
+      "Resource": "${notify_lambda_arn}",
+      "Parameters": {
+        "status": "FAILED",
+        "stage": "etl",
+        "input.$": "$"
+      },
+      "Next": "PipelineFailed"
+    },
+    "PipelineFailed": {
+      "Type": "Fail",
+      "Error": "PipelineError",
+      "Cause": "Pipeline execution failed — see CloudWatch logs for details"
+    }
+  }
+}
