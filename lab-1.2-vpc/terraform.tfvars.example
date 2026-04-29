@@ -1,0 +1,6 @@
+aws_region         = "us-east-1"
+project_name       = "aws-progressive-labs"
+environment        = "lab"
+aws_account_id     = "123456789012"   # replace with your account ID
+vpc_cidr           = "10.0.0.0/16"
+enable_nat_gateway = false            # set true only when private subnets need internet
