@@ -1,0 +1,6 @@
+customer_id,first_name,last_name,email,country,signup_date,plan
+1001,Alice,Mensah,alice.mensah@example.com,Ghana,2024-01-15,premium
+1002,Kwame,Asante,kwame.asante@example.com,Ghana,2024-02-01,basic
+1003,Amara,Diallo,amara.diallo@example.com,Senegal,2024-02-18,premium
+1004,Chidi,Okafor,chidi.okafor@example.com,Nigeria,2024-03-05,enterprise
+1005,Fatima,Ouedraogo,fatima.ouedraogo@example.com,Burkina Faso,2024-03-22,basic
