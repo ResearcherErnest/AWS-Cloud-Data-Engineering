@@ -1,0 +1,8 @@
+aws_region               = "us-east-1"
+project_name             = "aws-progressive-labs"
+environment              = "lab"
+aws_account_id           = "123456789012"   # replace with your account ID
+redshift_master_username = "admin"
+redshift_master_password = "ChangeMe123!"   # min 8 chars: upper + lower + number
+redshift_node_type       = "dc2.large"
+redshift_number_of_nodes = 1
