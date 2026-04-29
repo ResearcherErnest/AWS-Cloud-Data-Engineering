@@ -17,16 +17,17 @@
 
 ## Architecture
 
-```
-VPC 10.0.0.0/16
-  Private subnets (us-east-1a, us-east-1b)
-    Redshift Cluster (dc2.large, single-node)
-      - Database: datawarehouse
-      - Port: 5439
-      - SSL: required
-      - Encryption: AES-256
-      - Enhanced VPC routing: ON
-      - Audit logs: s3://data-lake-prod-logs-<account_id>/redshift-audit-logs/
+```mermaid
+flowchart TB
+    subgraph VPC["VPC 10.0.0.0/16"]
+        subgraph Private["Private Subnets (us-east-1a / 1b)"]
+            RS["Redshift dc2.large\ndatawarehouse : 5439\nSSL required | AES-256 Encrypted\nEnhanced VPC Routing ON"]
+        end
+    end
+    IAM["IAM Role\nredshift-role\n(S3 ReadOnly + Glue)"]
+    S3L["S3 Logs Bucket\nredshift-audit-logs/"]
+    IAM -->|attached to cluster| RS
+    RS -->|audit logs streamed| S3L
 ```
 
 ## Quick Start
