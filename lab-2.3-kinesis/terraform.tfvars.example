@@ -1,0 +1,5 @@
+aws_region          = "us-east-1"
+project_name        = "aws-progressive-labs"
+environment         = "lab"
+aws_account_id      = "123456789012"   # replace with your account ID
+kinesis_shard_count = 4                # $0.015/shard/hr = $0.06/hr total
