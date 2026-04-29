@@ -1,0 +1,5 @@
+aws_region     = "us-east-1"
+project_name   = "aws-progressive-labs"
+environment    = "lab"
+aws_account_id = "123456789012"
+emr_key_pair   = ""   # optional: name of existing EC2 key pair
