@@ -1,0 +1,131 @@
+LAB 1.2: VPC, SUBNETS & NETWORK SETUP FOR DATA PLATFORM
+=========================================================
+Generated after: terraform apply (2026-05-05)
+AWS Account:     683620639942
+Region:          us-east-1
+
+---------------------------------------------------------------
+VPC
+---------------------------------------------------------------
+VPC ID:    vpc-0342b41b1f48e7a8f
+VPC CIDR:  10.0.0.0/16
+
+---------------------------------------------------------------
+SUBNETS
+---------------------------------------------------------------
+Public Subnet (us-east-1a):
+  ID:    subnet-0194ea048bb952101
+  CIDR:  10.0.1.0/24
+
+Private Subnet (us-east-1a):
+  ID:    subnet-006f28b0f2dd5b05a
+  CIDR:  10.0.2.0/24
+
+Private Subnet (us-east-1b):
+  ID:    subnet-0df48c01c986c1e86
+  CIDR:  10.0.3.0/24
+
+---------------------------------------------------------------
+INTERNET GATEWAY
+---------------------------------------------------------------
+IGW ID:    igw-0c160185bf9528528
+Attached:  vpc-0342b41b1f48e7a8f
+
+---------------------------------------------------------------
+NAT GATEWAY & ELASTIC IP
+---------------------------------------------------------------
+NAT Gateway ID:   nat-06faf00caf71a3dfb
+Location:         Public subnet us-east-1a (subnet-0194ea048bb952101)
+EIP Allocation:   eipalloc-01cb27377abfd4c41
+Public IP:        54.224.84.190
+Private IP:       10.0.1.6
+
+---------------------------------------------------------------
+SECURITY GROUPS
+---------------------------------------------------------------
+sg-public-nat:
+  ID:       sg-02ba7c88cffd944ac
+  Inbound:  HTTPS (443) from 10.0.0.0/16 (VPC CIDR)
+  Outbound: All traffic (0.0.0.0/0)
+
+sg-private-compute:
+  ID:       sg-02d4d3107f616f193
+  Inbound:  All from self; All from sg-public-nat (sg-02ba7c88cffd944ac)
+  Outbound: All traffic (0.0.0.0/0)
+
+sg-private-db:
+  ID:       sg-0d6a6340040cbea56
+  Inbound:  MySQL 3306, PostgreSQL 5432, Redshift 5439 from sg-private-compute
+  Outbound: All traffic (0.0.0.0/0)
+
+---------------------------------------------------------------
+VPC ENDPOINTS
+---------------------------------------------------------------
+S3 Gateway Endpoint:
+  ID:       vpce-03ab43898e29a92e7
+  Type:     Gateway (free)
+  Service:  com.amazonaws.us-east-1.s3
+  Routes:   Public RT + Private RT
+
+DynamoDB Gateway Endpoint:
+  ID:       vpce-066a2779976caae57
+  Type:     Gateway (free)
+  Service:  com.amazonaws.us-east-1.dynamodb
+  Routes:   Public RT + Private RT
+
+Secrets Manager Interface Endpoint:
+  ID:       vpce-02ec680b953d13a26
+  Type:     Interface (~$0.01/hr per AZ)
+  Service:  com.amazonaws.us-east-1.secretsmanager
+  Subnets:  subnet-006f28b0f2dd5b05a (1a), subnet-0df48c01c986c1e86 (1b)
+  SG:       sg-02d4d3107f616f193 (sg-private-compute)
+  DNS:      Private DNS enabled
+
+---------------------------------------------------------------
+ROUTE TABLES
+---------------------------------------------------------------
+Public Route Table:
+  ID:           rtb-0069a7c56afcc1025
+  Name:         aws-progressive-labs-rt-public
+  Associations: subnet-0194ea048bb952101 (public 1a)
+  Routes:       0.0.0.0/0 -> igw-0c160185bf9528528
+                10.0.0.0/16 -> local
+                S3 prefix    -> vpce-03ab43898e29a92e7
+                DynamoDB prefix -> vpce-066a2779976caae57
+
+Private Route Table:
+  ID:           rtb-043cf3db4bab26782
+  Name:         aws-progressive-labs-rt-private
+  Associations: subnet-006f28b0f2dd5b05a (private 1a)
+                subnet-0df48c01c986c1e86 (private 1b)
+  Routes:       0.0.0.0/0 -> nat-06faf00caf71a3dfb
+                10.0.0.0/16 -> local
+                S3 prefix    -> vpce-03ab43898e29a92e7
+                DynamoDB prefix -> vpce-066a2779976caae57
+
+---------------------------------------------------------------
+SECURITY ARCHITECTURE
+---------------------------------------------------------------
+├─ Internet → IGW → Public Subnet → NAT → Private Subnets
+├─ Private servers can reach internet for updates (via NAT)
+├─ Internet CANNOT reach private servers directly
+└─ Databases only accessible from application servers
+
+---------------------------------------------------------------
+NETWORK TRAFFIC FLOW
+---------------------------------------------------------------
+├─ Inbound:  Internet → IGW → Public SG → (no further allowed)
+├─ Outbound (from Private Apps): Apps → NAT → IGW → Internet
+├─ Within VPC: All subnets can reach each other via routes
+└─ VPC Endpoints: Private subnets → S3/DynamoDB without internet
+
+---------------------------------------------------------------
+COST BREAKDOWN
+---------------------------------------------------------------
+├─ NAT Gateway:                   $0.045/hr = ~$32.40/month (if left running 24/7)
+├─ Data transfer via NAT:         $0.045/GB
+├─ VPC Endpoints (S3, DynamoDB):  FREE
+├─ Secrets Manager Endpoint:      ~$7/month per AZ
+├─ Elastic IP (attached to NAT):  $0.005/hr (~$3.60/month)
+├─ Internet Gateway:              FREE
+└─ VPC, Subnets, SGs, Route Tables: FREE
