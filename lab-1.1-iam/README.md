@@ -1,4 +1,4 @@
-# Lab 1.1 — IAM Setup for Data Engineering
+# Lab 1.1: IAM Setup for Data Engineering
 
 ## Objectives
 
@@ -81,7 +81,7 @@ aws iam get-policy --policy-arn $(terraform output -raw datalake_bucket_access_p
 
 ## Documentation
 
-See (`Lab_1_1_IAM_Setup.txt)[lab-1.1-iam\README.md]` for a full record of all created roles, ARNs, and
+See [`Lab_1_1_IAM_Setup.txt`](lab-1.1-iam/README.md) for a full record of all created roles, ARNs, and
 policy assignments as required by the lab specification.
 
 ## Teardown
