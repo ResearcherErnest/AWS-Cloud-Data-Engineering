@@ -33,6 +33,11 @@ output "s3_endpoint_id" {
   value       = module.vpc.s3_endpoint_id
 }
 
+output "secretsmanager_endpoint_id" {
+  description = "Secrets Manager VPC Interface endpoint ID"
+  value       = aws_vpc_endpoint.secretsmanager.id
+}
+
 output "public_nat_sg_id" {
   description = "Public/NAT security group ID"
   value       = module.security_groups.public_nat_sg_id

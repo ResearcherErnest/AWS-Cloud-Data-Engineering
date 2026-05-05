@@ -22,3 +22,16 @@ module "security_groups" {
   vpc_id       = module.vpc.vpc_id
   vpc_cidr     = var.vpc_cidr
 }
+
+# Secrets Manager Interface Endpoint — allows private subnets to reach
+# Secrets Manager without traversing the internet via NAT Gateway
+resource "aws_vpc_endpoint" "secretsmanager" {
+  vpc_id              = module.vpc.vpc_id
+  service_name        = "com.amazonaws.${var.aws_region}.secretsmanager"
+  vpc_endpoint_type   = "Interface"
+  subnet_ids          = module.vpc.private_subnet_id_list
+  security_group_ids  = [module.security_groups.private_compute_sg_id]
+  private_dns_enabled = true
+
+  tags = { Name = "${var.project_name}-vpce-secretsmanager" }
+}
