@@ -18,8 +18,9 @@ provider "aws" {
       Lab         = "1.3"
       Environment = "lab"
       ManagedBy   = "terraform"
-      Owner       = "DataEngineering"
+      Owner       = "DataEngineerKwisangaErnest"
       CostCenter  = "Training"
+      Purpose     = "DataLake"
     }
   }
 }

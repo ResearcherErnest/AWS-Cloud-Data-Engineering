@@ -75,7 +75,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "data_lake" {
     filter { prefix = "processed/" }
     transition {
       days          = 90
-      storage_class = "GLACIER"
+      storage_class = "GLACIER_IR"
+    }
+    transition {
+      days          = 180
+      storage_class = "DEEP_ARCHIVE"
     }
   }
 
@@ -90,6 +94,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "data_lake" {
     id     = "archive-deep-archive"
     status = "Enabled"
     filter { prefix = "archive/" }
+    transition {
+      days          = 1
+      storage_class = "GLACIER_IR"
+    }
     transition {
       days          = 30
       storage_class = "DEEP_ARCHIVE"
