@@ -1,0 +1,57 @@
+=== LAB 1.1: IAM SETUP DOCUMENTATION ===
+Date Created: 2026-05-05
+AWS Account ID: 683620639942
+
+ROLES CREATED:
+
+1. DataEngineerRole
+   Purpose: Main role for data engineers to build and manage data pipelines
+   Permissions: S3 (full), Glue (full), Redshift (full), EMR (full),
+                Kinesis (full), Lambda (full), CloudWatch Logs (full),
+                DataLakeBucketAccessPolicy (custom)
+   When used: Your daily work role for building data pipelines
+   ARN: arn:aws:iam::683620639942:role/aws-progressive-labs-data-engineer-role
+
+2. GlueServiceRole
+   Purpose: Service role used by AWS Glue jobs at runtime
+   Permissions: Glue (service), S3 (full), CloudWatch Logs (full),
+                Secrets Manager (read/write)
+   When used: Assumed by Glue jobs when they run ETL processing
+   ARN: arn:aws:iam::683620639942:role/aws-progressive-labs-glue-service-role
+
+3. LambdaExecutionRole
+   Purpose: Execution role used by Lambda functions at runtime
+   Permissions: Lambda Basic Execution (CloudWatch Logs), S3 (full),
+                DynamoDB (full), Kinesis (full), Secrets Manager (read/write)
+   When used: Assumed by Lambda functions when serverless code executes
+   ARN: arn:aws:iam::683620639942:role/aws-progressive-labs-lambda-execution-role
+
+4. RedshiftIAMRole
+   Purpose: Service role for Redshift cluster to access S3 for COPY commands
+   Permissions: S3 (full), CloudWatch Logs (full)
+   When used: Assumed by Redshift when running COPY FROM 's3://bucket/data'
+   ARN: arn:aws:iam::683620639942:role/aws-progressive-labs-redshift-role
+
+5. AnalystReadOnlyRole
+   Purpose: Read-only role for analysts and BI teams to query data safely
+   Permissions: Athena (full query), Redshift (read-only), S3 (read-only)
+               Note: QuickSight access is managed within QuickSight itself, not via IAM managed policy
+   When used: Analysts running reports, dashboards, and ad-hoc queries
+   ARN: arn:aws:iam::683620639942:role/aws-progressive-labs-analyst-readonly-role
+
+CUSTOM POLICIES:
+
+1. DataLakeBucketAccessPolicy
+   Purpose: Restrict S3 access to data-lake-* buckets only with encryption enforcement
+   Allows:  s3:ListBucket, s3:GetBucketLocation on arn:aws:s3:::data-lake-*
+            s3:GetObject, s3:PutObject, s3:DeleteObject on arn:aws:s3:::data-lake-*/*
+   Denies:  s3:PutObject without AES256 server-side encryption (compliance enforcement)
+   Attached to: DataEngineerRole, GlueServiceRole
+   ARN: arn:aws:iam::683620639942:policy/DataLakeBucketAccessPolicy
+
+SECURITY NOTES:
+- Principle of Least Privilege applied: each role has only the permissions it needs
+- Service roles (Glue, Lambda, Redshift) are separate from human roles
+- Analysts have read-only access and cannot modify or delete data
+- All uploads to data-lake-* buckets are enforced to use AES256 encryption
+- IAM resources are free ($0/month) — do not delete before completing Labs 1.2 and 1.3
