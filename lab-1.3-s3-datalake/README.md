@@ -1,4 +1,4 @@
-# Lab 1.3 — S3 Data Lake Foundation
+# Lab 1.3: S3 Data Lake Foundation
 
 ## Objectives
 
@@ -76,8 +76,10 @@ aws s3 cp /tmp/test.txt s3://$(terraform output -raw data_lake_bucket_name)/raw/
 
 | Prefix | Rule | Trigger |
 |--------|------|---------|
-| `processed/` | Transition to GLACIER | After 90 days |
+| `processed/` | Transition to GLACIER_IR (Instant Retrieval) | After 90 days |
+| `processed/` | Transition to DEEP_ARCHIVE | After 180 days |
 | `temp/` | Permanent delete | After 1 day |
+| `archive/` | Transition to GLACIER_IR (Instant Retrieval) | After 1 day |
 | `archive/` | Transition to DEEP_ARCHIVE | After 30 days |
 | `archive/` | Permanent delete | After 2555 days (~7 years) |
 
