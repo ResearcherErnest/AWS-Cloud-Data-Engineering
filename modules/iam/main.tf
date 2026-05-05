@@ -21,11 +21,11 @@ resource "aws_iam_role_policy_attachment" "data_engineer_policies" {
   for_each = toset([
     "arn:aws:iam::aws:policy/AmazonS3FullAccess",
     "arn:aws:iam::aws:policy/AWSGlueConsoleFullAccess",
-    "arn:aws:iam::aws:policy/AmazonAthenaFullAccess",
+    "arn:aws:iam::aws:policy/AmazonRedshiftFullAccess",
+    "arn:aws:iam::aws:policy/AmazonEMRFullAccessPolicy_v2",
     "arn:aws:iam::aws:policy/AmazonKinesisFullAccess",
-    "arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess",
-    "arn:aws:iam::aws:policy/AWSStepFunctionsFullAccess",
-    "arn:aws:iam::aws:policy/CloudWatchFullAccess",
+    "arn:aws:iam::aws:policy/AWSLambda_FullAccess",
+    "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess",
   ])
 
   role       = aws_iam_role.data_engineer.name
@@ -51,8 +51,8 @@ resource "aws_iam_role_policy_attachment" "glue_service_policies" {
   for_each = toset([
     "arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole",
     "arn:aws:iam::aws:policy/AmazonS3FullAccess",
-    "arn:aws:iam::aws:policy/CloudWatchFullAccess",
-    "arn:aws:iam::aws:policy/AWSGlueSchemaRegistryFullAccess",
+    "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess",
+    "arn:aws:iam::aws:policy/SecretsManagerReadWrite",
   ])
 
   role       = aws_iam_role.glue_service.name
@@ -77,10 +77,10 @@ resource "aws_iam_role" "lambda_execution" {
 resource "aws_iam_role_policy_attachment" "lambda_execution_policies" {
   for_each = toset([
     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+    "arn:aws:iam::aws:policy/AmazonS3FullAccess",
     "arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess",
-    "arn:aws:iam::aws:policy/AmazonKinesisReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
-    "arn:aws:iam::aws:policy/CloudWatchFullAccess",
+    "arn:aws:iam::aws:policy/AmazonKinesisFullAccess",
+    "arn:aws:iam::aws:policy/SecretsManagerReadWrite",
   ])
 
   role       = aws_iam_role.lambda_execution.name
@@ -104,8 +104,8 @@ resource "aws_iam_role" "redshift" {
 
 resource "aws_iam_role_policy_attachment" "redshift_policies" {
   for_each = toset([
-    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AWSGlueConsoleFullAccess",
+    "arn:aws:iam::aws:policy/AmazonS3FullAccess",
+    "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess",
   ])
 
   role       = aws_iam_role.redshift.name
@@ -129,10 +129,9 @@ resource "aws_iam_role" "analyst_readonly" {
 
 resource "aws_iam_role_policy_attachment" "analyst_readonly_policies" {
   for_each = toset([
-    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
     "arn:aws:iam::aws:policy/AmazonAthenaFullAccess",
-    "arn:aws:iam::aws:policy/AWSGlueConsoleFullAccess",
-    "arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess",
+    "arn:aws:iam::aws:policy/AmazonRedshiftReadOnlyAccess",
+    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
   ])
 
   role       = aws_iam_role.analyst_readonly.name
@@ -142,23 +141,30 @@ resource "aws_iam_role_policy_attachment" "analyst_readonly_policies" {
 # --- Custom data-lake bucket access policy ---
 
 resource "aws_iam_policy" "datalake_bucket_access" {
-  name        = "${var.project_name}-datalake-bucket-access"
-  description = "Allow data-lake-* S3 access; deny unencrypted uploads"
+  name        = "DataLakeBucketAccessPolicy"
+  description = "Custom policy to access data lake S3 bucket with encryption enforcement. Allows read/write to data-lake-* buckets only. Blocks unencrypted uploads for compliance."
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "AllowDataLakeBuckets"
+        Sid    = "ListDataLakeBucket"
         Effect = "Allow"
         Action = [
-          "s3:GetObject", "s3:PutObject", "s3:DeleteObject",
-          "s3:ListBucket", "s3:GetBucketLocation",
+          "s3:ListBucket",
+          "s3:GetBucketLocation",
         ]
-        Resource = [
-          local.bucket_pattern,
-          "${local.bucket_pattern}/*",
+        Resource = local.bucket_pattern
+      },
+      {
+        Sid    = "ReadWriteDataLakeObjects"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject",
         ]
+        Resource = "${local.bucket_pattern}/*"
       },
       {
         Sid      = "DenyUnencryptedUploads"
@@ -167,7 +173,7 @@ resource "aws_iam_policy" "datalake_bucket_access" {
         Resource = "${local.bucket_pattern}/*"
         Condition = {
           StringNotEquals = {
-            "s3:x-amz-server-side-encryption" = ["aws:kms", "AES256"]
+            "s3:x-amz-server-side-encryption" = "AES256"
           }
         }
       },
