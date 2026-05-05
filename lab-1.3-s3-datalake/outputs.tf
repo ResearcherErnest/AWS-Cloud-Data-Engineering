@@ -20,5 +20,5 @@ output "cloudtrail_name" {
 
 output "glue_service_role_arn" {
   description = "Glue service role ARN (used by downstream labs)"
-  value       = module.iam.glue_service_role_arn
+  value       = data.aws_iam_role.glue_service.arn
 }

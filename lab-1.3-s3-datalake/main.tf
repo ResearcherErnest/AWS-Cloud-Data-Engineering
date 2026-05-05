@@ -1,6 +1,13 @@
-module "iam" {
-  source       = "../modules/iam"
-  project_name = var.project_name
+data "aws_iam_role" "data_engineer" {
+  name = "${var.project_name}-data-engineer-role"
+}
+
+data "aws_iam_role" "glue_service" {
+  name = "${var.project_name}-glue-service-role"
+}
+
+data "aws_iam_role" "redshift" {
+  name = "${var.project_name}-redshift-role"
 }
 
 module "s3_datalake" {
@@ -9,9 +16,9 @@ module "s3_datalake" {
   aws_account_id = var.aws_account_id
 
   allowed_role_arns = [
-    module.iam.data_engineer_role_arn,
-    module.iam.glue_service_role_arn,
-    module.iam.redshift_role_arn,
+    data.aws_iam_role.data_engineer.arn,
+    data.aws_iam_role.glue_service.arn,
+    data.aws_iam_role.redshift.arn,
   ]
 }
 
