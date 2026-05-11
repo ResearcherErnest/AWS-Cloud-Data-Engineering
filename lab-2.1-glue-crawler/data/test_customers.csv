@@ -1,0 +1,6 @@
+customer_id,name,email,country,created_date,purchase_amount
+1,Alice Williams,alice@example.com,US,2024-01-01,300.00
+2,Bob Smith,bob@example.com,UK,2024-01-02,150.00
+3,Carol Jones,carol@example.com,CA,2024-01-03,89.99
+4,David Brown,david@example.com,AU,2024-01-04,210.50
+5,Eve Davis,eve@example.com,Ghana,2024-01-05,101.00
