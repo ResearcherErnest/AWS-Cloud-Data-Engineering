@@ -51,3 +51,9 @@ CDEM*/
 
 # Claude project files
 .claude/
+
+# Generated lab data — incremental batch files must not be committed.
+# They are created by scripts/generate_dummy_data.py and must only be
+# uploaded to S3 AFTER the first DataSync task run (to test incremental sync).
+# Committing them risks students accidentally including them in the initial batch.
+data/new_*.csv
