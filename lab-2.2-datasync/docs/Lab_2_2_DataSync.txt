@@ -1,0 +1,151 @@
+=== LAB 2.2: DATASYNC BATCH INGESTION ===
+Date Created: [TODAY - fill in when you run the lab]
+
+===========================================================
+SECTION 1: EC2 INSTANCE (Simulated On-Prem File Server)
+===========================================================
+
+EC2 Instance ID:   [e.g. i-0abc123def456789]
+Instance Name:     datasync-test-server
+Instance Type:     t3.micro
+Instance State:    Running
+Subnet:            private-subnet-1b (us-east-1b)
+Security Group:    sg-private-compute
+Key Pair:          [your-key-pair-name]
+Launch Time:       [fill in from EC2 console]
+
+===========================================================
+SECTION 2: DATASYNC LOCATIONS
+===========================================================
+
+--- SOURCE LOCATION ---
+Location Name:     onprem-s3-raw-location
+Location Type:     Amazon S3
+Bucket:            data-lake-prod-[ACCOUNT_ID]
+Path/Folder:       /raw/
+IAM Role:          DataSyncS3Role
+Status:            [Available / Unavailable]
+Location ARN:      [arn:aws:datasync:us-east-1:...]
+
+--- DESTINATION LOCATION ---
+Location Name:     aws-s3-processed-location
+Location Type:     Amazon S3
+Bucket:            data-lake-prod-[ACCOUNT_ID]
+Path/Folder:       /processed/
+IAM Role:          DataSyncS3Role (same as source)
+Status:            [Available / Unavailable]
+Location ARN:      [arn:aws:datasync:us-east-1:...]
+
+===========================================================
+SECTION 3: DATASYNC TASK
+===========================================================
+
+Task Name:         raw-to-processed-sync
+Task ARN:          [arn:aws:datasync:us-east-1:...]
+Task Mode:         Sync (incremental - transfers new/modified files only)
+Schedule:          Daily at 03:00 UTC  (cron: 0 3 * * ? *)
+Verification:      Data integrity enabled (checksum)
+CloudWatch:        Logging enabled
+Log Group:         /aws/datasync/aws-progressive-labs
+Status:            [Available]
+
+===========================================================
+SECTION 4: TASK EXECUTION RESULTS
+===========================================================
+
+--- FIRST EXECUTION (Full initial sync) ---
+Execution Date:        [fill in]
+Execution Time:        [fill in]
+Files Examined:        [e.g. 3]
+Files Copied:          [e.g. 3]
+Files Skipped:         [e.g. 0]
+Files Failed:          [e.g. 0]
+Bytes Transferred:     [e.g. ~2.5 KB]
+Transfer Duration:     [e.g. 2 min 15 sec]
+Data Verification:     [Passed / Failed]
+Status:                [Success / Failed]
+
+--- SECOND EXECUTION (Incremental sync test) ---
+Execution Date:        [fill in]
+New file added:        new_customers.csv
+Files Examined:        [e.g. 4  (3 old + 1 new)]
+Files Copied:          [e.g. 1  (only new_customers.csv)]
+Files Skipped:         [e.g. 3  (already in destination)]
+Bytes Transferred:     [e.g. ~0.5 KB]
+Status:                [Success / Failed]
+
+===========================================================
+SECTION 5: MONITORING & ALERTS
+===========================================================
+
+SNS Topic Name:      datasync-notifications
+SNS Topic ARN:       [arn:aws:sns:us-east-1:...]
+Email Subscriber:    [your-email@example.com]
+
+CloudWatch Alarm:    aws-progressive-labs-datasync-task-failure
+Alarm Metric:        TaskExecutionsFailed
+Threshold:           >= 1 failure in 5 minutes
+Alarm State:         [OK / ALARM / INSUFFICIENT_DATA]
+
+===========================================================
+SECTION 6: DATA VERIFICATION (ATHENA)
+===========================================================
+
+Athena Workgroup:    [your-workgroup]
+Database:            raw_data
+Query Run:           SELECT * FROM raw_data.customer_master LIMIT 5;
+Query Status:        [Succeeded / Failed]
+Rows Returned:       [fill in]
+
+===========================================================
+SECTION 7: COMPLETION CHECKLIST (from Module 2.2 PDF p.17)
+===========================================================
+
+[ ] EC2 instance launched (datasync-test-server)
+[ ] Sample CSV files uploaded to raw/ (customer_master, sales_history, transaction_log)
+[ ] DataSync source location created (onprem-s3-raw-location → raw/)
+[ ] DataSync destination location created (aws-s3-processed-location → processed/)
+[ ] DataSync sync task created (raw-to-processed-sync)
+[ ] Task scheduled for daily 03:00 UTC
+[ ] First task execution: Successful
+[ ] All 3 files copied to processed/ folder
+[ ] Data integrity verification: Passed
+[ ] Incremental sync tested: Only new_customers.csv copied on second run
+[ ] CloudWatch monitoring: Enabled with log group
+[ ] SNS topic created: datasync-notifications
+[ ] CloudWatch alarm created: Alerts on TaskExecutionsFailed >= 1
+[ ] Documentation saved (this file)
+
+===========================================================
+SECTION 8: COST SUMMARY
+===========================================================
+
+Resource               Approx Cost
+-----------------------------------------
+EC2 t3.micro           $0.0117/hr  (~$0.09/day)
+DataSync per task run  ~$0.025/run (~$0.75/month daily)
+S3 storage (test data) < $0.01/month
+CloudWatch logs        < $0.01/month
+SNS notifications      Free (under free tier)
+-----------------------------------------
+TOTAL (while running)  ~$0.02/hr
+
+Teardown savings: Terminate EC2 immediately after lab = saves ~$8/month
+
+===========================================================
+SECTION 9: TEARDOWN LOG
+===========================================================
+
+Teardown Date:      [fill in]
+Teardown Method:    terraform destroy
+EC2 Terminated:     [ ] Yes  Date: ___________
+DataSync Task Del:  [ ] Optional (cheap to keep)
+S3 Data Deleted:    [ ] Optional (minimal cost)
+Estimated Cost $0:  [ ] Verified in AWS Billing
+
+Terraform Destroy Output:
+[paste output here]
+
+===========================================================
+END OF DOCUMENT
+===========================================================

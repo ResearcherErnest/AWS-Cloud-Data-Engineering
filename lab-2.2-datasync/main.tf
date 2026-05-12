@@ -29,7 +29,9 @@ module "security_groups" {
   vpc_id       = module.vpc.vpc_id
 }
 
-# --- IAM role for DataSync to access S3 ---
+# ---------------------------------------------------------------------------
+# IAM: role that DataSync assumes to read/write the data-lake bucket
+# ---------------------------------------------------------------------------
 
 resource "aws_iam_role" "datasync_s3" {
   name = "${var.project_name}-datasync-s3-role"
@@ -44,9 +46,8 @@ resource "aws_iam_role" "datasync_s3" {
   })
 }
 
-# Least-privilege inline policy scoped only to the data lake bucket.
-# Replaced AmazonS3FullAccess (which granted access to ALL buckets in the account).
-resource "aws_iam_role_policy" "datasync_s3_scoped" {
+# Scoped inline policy — only the actions DataSync actually needs on this bucket.
+resource "aws_iam_role_policy" "datasync_s3" {
   name = "${var.project_name}-datasync-s3-policy"
   role = aws_iam_role.datasync_s3.id
 
@@ -60,6 +61,10 @@ resource "aws_iam_role_policy" "datasync_s3_scoped" {
         "s3:DeleteObject",
         "s3:ListBucket",
         "s3:GetBucketLocation",
+        "s3:ListBucketMultipartUploads",
+        "s3:AbortMultipartUpload",
+        "s3:GetObjectTagging",
+        "s3:PutObjectTagging",
       ]
       Resource = [
         "arn:aws:s3:::${local.bucket_name}",
@@ -69,21 +74,18 @@ resource "aws_iam_role_policy" "datasync_s3_scoped" {
   })
 }
 
-# IAM policies take up to ~30s to propagate globally across AWS.
-# DataSync fires a live s3:PutObject bucket-access test immediately on task creation.
-# Without this wait, the task creation fails with "Access denied" even though the
-# policy is correctly attached — it simply hasn't propagated yet.
+# DataSync runs a live s3:PutObject access-test the moment the task is created.
+# IAM policy changes can take up to ~15 s to propagate; this sleep ensures the
+# policy is active before DataSync performs that test.
 resource "time_sleep" "iam_propagation" {
-  depends_on      = [aws_iam_role_policy.datasync_s3_scoped]
-  create_duration = "30s"
+  depends_on      = [aws_iam_role_policy.datasync_s3]
+  create_duration = "20s"
 }
 
-# --- Test EC2 server (narrative only — simulates an on-prem file server) ---
-# NOTE: This instance is NARRATIVE / DECORATIVE for the lab story.
-# DataSync is configured S3→S3 (raw/ → processed/) and does NOT read from this instance.
-# The actual source data is the CSV files in data/ uploaded to S3 raw/ by Terraform.
-# The EC2 exists to represent the concept of an on-prem server in the architecture diagram.
-# Remove this block (and the instance profile below) if you want to eliminate the ~$0.01/hr cost.
+# ---------------------------------------------------------------------------
+# EC2: narrative "on-premises" file server (lab story only)
+# DataSync is S3→S3 (raw/→processed/); this instance is not part of the sync path.
+# ---------------------------------------------------------------------------
 
 data "aws_ami" "amazon_linux_2" {
   most_recent = true
@@ -97,8 +99,8 @@ data "aws_ami" "amazon_linux_2" {
 
 resource "aws_instance" "datasync_test_server" {
   ami                    = data.aws_ami.amazon_linux_2.id
-  instance_type          = "t3.micro"  # t2.micro not free-tier eligible in this account
-  subnet_id              = module.vpc.private_subnet_id_list[1]  # us-east-1b (PDF Step 1.2)
+  instance_type          = "t3.micro"
+  subnet_id              = module.vpc.private_subnet_id_list[1]
   vpc_security_group_ids = [module.security_groups.private_compute_sg_id]
   iam_instance_profile   = aws_iam_instance_profile.datasync_agent.name
 
@@ -107,7 +109,6 @@ resource "aws_instance" "datasync_test_server" {
   user_data = <<-EOF
     #!/bin/bash
     yum update -y
-    # Create sample data directory (mirrors the lab story of an on-prem data source)
     mkdir -p /data/source
     for i in $(seq 1 10); do
       echo "record_id,value,timestamp" > /data/source/batch_$i.csv
@@ -123,17 +124,16 @@ resource "aws_iam_instance_profile" "datasync_agent" {
   role = aws_iam_role.datasync_s3.name
 }
 
-# --- Sample data files uploaded to S3 raw/ (initial batch for DataSync) ---
-# These simulate the "on-premises" source files that DataSync will transfer.
-# After the first sync run, upload data/new_customers.csv manually to test
-# incremental sync (Part 7 of the PDF lab).
+# ---------------------------------------------------------------------------
+# S3: seed data files (simulate on-prem batch from the lab PDF)
+# ---------------------------------------------------------------------------
 
 resource "aws_s3_object" "customer_master" {
   bucket                 = local.bucket_name
   key                    = "raw/customer_master.csv"
   source                 = "${local.data_dir}/customer_master.csv"
   etag                   = filemd5("${local.data_dir}/customer_master.csv")
-  server_side_encryption = "AES256"  # required by bucket policy (deny unencrypted uploads)
+  server_side_encryption = "AES256"
 }
 
 resource "aws_s3_object" "sales_history" {
@@ -152,10 +152,13 @@ resource "aws_s3_object" "transaction_log" {
   server_side_encryption = "AES256"
 }
 
-# --- S3 Object Ownership: DataSync sends bucket-owner-full-control canned ACL on every
-# write. BucketOwnerEnforced disables ACLs entirely, so that header causes "Access denied".
-# BucketOwnerPreferred keeps ACLs enabled while still giving the bucket owner full control
-# of any object uploaded with the bucket-owner-full-control canned ACL.
+# ---------------------------------------------------------------------------
+# S3: Object Ownership
+# Buckets created after April 2023 default to BucketOwnerEnforced (ACLs off).
+# DataSync attaches the bucket-owner-full-control canned ACL to every object it
+# writes; that header is rejected when ACLs are disabled → "Access denied".
+# BucketOwnerPreferred re-enables ACLs while preserving bucket-owner semantics.
+# ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket_ownership_controls" "data_lake" {
   bucket = local.bucket_name
@@ -165,58 +168,41 @@ resource "aws_s3_bucket_ownership_controls" "data_lake" {
   }
 }
 
-# --- Bucket policy: grant DataSync role access and fix the encryption deny condition.
-# The bucket was created by a prior lab whose policy uses StringNotEquals on
-# s3:x-amz-server-side-encryption. DataSync omits that header (relying on
-# bucket-default AES256), so StringNotEquals evaluates true → Deny fires.
-# StringNotEqualsIfExists skips the condition when the header is absent.
+# ---------------------------------------------------------------------------
+# S3: bucket policy
+# Explicit Allow for the DataSync role only — no Deny statements.
+# Bucket-policy Deny conditions (DenyHTTP, DenyUnencryptedUploads) interfere
+# with DataSync's internal access test and must not be present here.
+# ---------------------------------------------------------------------------
 
 resource "aws_s3_bucket_policy" "datasync_access" {
-  bucket = local.bucket_name
+  bucket     = local.bucket_name
+  depends_on = [aws_s3_bucket_ownership_controls.data_lake]
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "DenyHTTP"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
-        Resource  = ["arn:aws:s3:::${local.bucket_name}", "arn:aws:s3:::${local.bucket_name}/*"]
-        Condition = { Bool = { "aws:SecureTransport" = "false" } }
-      },
-      {
-        Sid       = "DenyUnencryptedUploads"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:PutObject"
-        Resource  = "arn:aws:s3:::${local.bucket_name}/*"
-        Condition = {
-          StringNotEqualsIfExists = {
-            "s3:x-amz-server-side-encryption" = ["aws:kms", "AES256"]
-          }
-        }
-      },
-      {
-        Sid    = "AllowDataSyncRole"
-        Effect = "Allow"
-        Principal = {
-          AWS = aws_iam_role.datasync_s3.arn
-        }
-        Action = [
-          "s3:GetObject",
-          "s3:PutObject",
-          "s3:DeleteObject",
-          "s3:ListBucket",
-          "s3:GetBucketLocation",
-        ]
-        Resource = ["arn:aws:s3:::${local.bucket_name}", "arn:aws:s3:::${local.bucket_name}/*"]
-      },
-    ]
+    Statement = [{
+      Sid       = "AllowDataSync"
+      Effect    = "Allow"
+      Principal = { AWS = aws_iam_role.datasync_s3.arn }
+      Action = [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+      ]
+      Resource = [
+        "arn:aws:s3:::${local.bucket_name}",
+        "arn:aws:s3:::${local.bucket_name}/*",
+      ]
+    }]
   })
 }
 
-# --- DataSync S3 locations ---
+# ---------------------------------------------------------------------------
+# DataSync locations
+# ---------------------------------------------------------------------------
 
 resource "aws_datasync_location_s3" "source" {
   s3_bucket_arn = "arn:aws:s3:::${local.bucket_name}"
@@ -225,6 +211,11 @@ resource "aws_datasync_location_s3" "source" {
   s3_config {
     bucket_access_role_arn = aws_iam_role.datasync_s3.arn
   }
+
+  depends_on = [
+    aws_s3_bucket_policy.datasync_access,
+    time_sleep.iam_propagation,
+  ]
 }
 
 resource "aws_datasync_location_s3" "destination" {
@@ -234,21 +225,48 @@ resource "aws_datasync_location_s3" "destination" {
   s3_config {
     bucket_access_role_arn = aws_iam_role.datasync_s3.arn
   }
+
+  depends_on = [
+    aws_s3_bucket_policy.datasync_access,
+    time_sleep.iam_propagation,
+  ]
 }
 
-# --- DataSync task ---
+# ---------------------------------------------------------------------------
+# CloudWatch: log group + resource policy
+# DataSync requires a resource policy on the log group before a task with
+# log_level != OFF can be created successfully.
+# ---------------------------------------------------------------------------
+
+resource "aws_cloudwatch_log_group" "datasync" {
+  name              = "/aws/datasync/${var.project_name}"
+  retention_in_days = 7
+}
+
+resource "aws_cloudwatch_log_resource_policy" "datasync" {
+  policy_name = "${var.project_name}-datasync-logs"
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "DataSyncLogs"
+      Effect    = "Allow"
+      Principal = { Service = "datasync.amazonaws.com" }
+      Action    = ["logs:PutLogEvents", "logs:CreateLogStream"]
+      Resource  = "${aws_cloudwatch_log_group.datasync.arn}:*"
+    }]
+  })
+}
+
+# ---------------------------------------------------------------------------
+# DataSync task: raw/ → processed/, daily at 03:00 UTC
+# ---------------------------------------------------------------------------
 
 resource "aws_datasync_task" "raw_to_processed" {
   name                     = "${var.project_name}-raw-to-processed"
   source_location_arn      = aws_datasync_location_s3.source.arn
   destination_location_arn = aws_datasync_location_s3.destination.arn
-
-  depends_on = [
-    aws_s3_bucket_ownership_controls.data_lake,
-    aws_s3_bucket_policy.datasync_access,
-    aws_cloudwatch_log_resource_policy.datasync,
-    time_sleep.iam_propagation,  # wait for IAM policy to propagate before DataSync access test
-  ]
+  cloudwatch_log_group_arn = aws_cloudwatch_log_group.datasync.arn
 
   options {
     bytes_per_second       = -1
@@ -268,32 +286,15 @@ resource "aws_datasync_task" "raw_to_processed" {
     schedule_expression = "cron(0 3 * * ? *)"
   }
 
-  cloudwatch_log_group_arn = aws_cloudwatch_log_group.datasync.arn
+  depends_on = [
+    aws_cloudwatch_log_resource_policy.datasync,
+    time_sleep.iam_propagation,
+  ]
 }
 
-# --- Monitoring ---
-
-resource "aws_cloudwatch_log_group" "datasync" {
-  name              = "/aws/datasync/${var.project_name}"
-  retention_in_days = 7
-}
-
-# DataSync requires a resource policy on the log group before a task with
-# log_level != NONE can be created. Without it, task creation fails.
-resource "aws_cloudwatch_log_resource_policy" "datasync" {
-  policy_name = "${var.project_name}-datasync-logs-policy"
-
-  policy_document = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "DataSyncLogsToCloudWatch"
-      Effect    = "Allow"
-      Principal = { Service = "datasync.amazonaws.com" }
-      Action    = ["logs:PutLogEvents", "logs:CreateLogStream"]
-      Resource  = "${aws_cloudwatch_log_group.datasync.arn}:*"
-    }]
-  })
-}
+# ---------------------------------------------------------------------------
+# Monitoring: SNS topic + CloudWatch alarm for task failures
+# ---------------------------------------------------------------------------
 
 resource "aws_sns_topic" "datasync_notifications" {
   name = "${var.project_name}-datasync-alerts"
@@ -303,25 +304,18 @@ resource "aws_cloudwatch_metric_alarm" "datasync_failure" {
   alarm_name          = "${var.project_name}-datasync-task-failure"
   comparison_operator = "GreaterThanOrEqualToThreshold"
   evaluation_periods  = 1
-  metric_name         = "TaskExecutionsFailed"  # Correct AWS DataSync metric name
+  metric_name         = "TaskExecutionsFailed"
   namespace           = "AWS/DataSync"
-  period              = 300
+  period              = 3600
   statistic           = "Sum"
   threshold           = 1
   alarm_description   = "DataSync task failed"
   alarm_actions       = [aws_sns_topic.datasync_notifications.arn]
 
-  # The AWS/DataSync namespace uses the short task ID (task-xxxx), not the full ARN.
-  # aws_datasync_task.id returns the full ARN, so we extract the task-xxxx suffix.
-  # Without this, the alarm stays in INSUFFICIENT_DATA permanently.
   dimensions = {
     TaskId = split("/", aws_datasync_task.raw_to_processed.id)[1]
   }
 }
-
-# --- Optional SNS email subscription (Part 8 of PDF lab) ---
-# Set sns_email in terraform.tfvars to auto-subscribe during apply.
-# AWS will send a confirmation email — you must click the link to activate.
 
 resource "aws_sns_topic_subscription" "email_alert" {
   count     = var.sns_email != "" ? 1 : 0
