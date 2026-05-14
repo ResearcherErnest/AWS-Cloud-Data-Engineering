@@ -1,0 +1,112 @@
+=== LAB 2.3: KINESIS REAL-TIME STREAMING ===
+Date Completed: 2026-05-12
+
+KINESIS DATA STREAM:
+Stream Name:   aws-progressive-labs-user-events
+Stream ARN:    arn:aws:kinesis:us-east-1:683620639942:stream/aws-progressive-labs-user-events
+Shard Count:   4
+Throughput:    4000 events/second (1 MB/s write, 2 MB/s read per shard)
+Mode:          PROVISIONED
+Encryption:    KMS (alias/aws/kinesis)
+Retention:     24 hours
+Status:        ACTIVE
+
+KINESIS FIREHOSE:
+Delivery Stream Name: aws-progressive-labs-events-to-s3
+Stream ARN:           arn:aws:firehose:us-east-1:683620639942:deliverystream/aws-progressive-labs-events-to-s3
+Source:               aws-progressive-labs-user-events (Kinesis Data Stream)
+Destination:          Amazon S3
+S3 Bucket:            data-lake-prod-683620639942
+S3 Prefix:            streaming-data/year=YYYY/month=MM/day=DD/
+Error Prefix:         streaming-errors/<error-type>/year=YYYY/month=MM/day=DD/
+Buffer Size:          64 MB
+Buffer Interval:      60 seconds
+Compression:          GZIP
+Status:               ACTIVE
+
+PYTHON SCRIPTS:
+Producer File:  scripts/kinesis_producer.py
+Consumer File:  scripts/kinesis_consumer.py
+
+Producer usage:
+  python scripts/kinesis_producer.py \
+    --stream aws-progressive-labs-user-events \
+    --region us-east-1 \
+    --records 150 \
+    --interval 0.2
+
+Consumer usage (run in a separate terminal while producer runs):
+  python scripts/kinesis_consumer.py \
+    --stream aws-progressive-labs-user-events \
+    --region us-east-1 \
+    --iterator LATEST \
+    --duration 60
+
+Event Schema:
+  event_id:    UUID (unique per event)
+  user_id:     user_XXXX (random 4-digit)
+  event_type:  page_view | add_to_cart | purchase | search | login | logout
+  country:     Ghana | Nigeria | Kenya | Senegal | Ethiopia | South Africa
+  timestamp:   ISO 8601 UTC
+  session_id:  UUID
+  value:       0.00 - 500.00 (float)
+
+Partition Key: user_id (guarantees ordering per user across shards)
+
+CLOUDWATCH MONITORING:
+Dashboard Name: aws-progressive-labs-streaming
+Dashboard URL:  https://us-east-1.console.aws.amazon.com/cloudwatch/home?region=us-east-1#dashboards:name=aws-progressive-labs-streaming
+
+Widgets:
+  1. Kinesis Stream - Records       (IncomingRecords, GetRecords.Records)
+  2. Firehose - Delivery            (DeliveryToS3.Records, DeliveryToS3.Success)
+  3. Kinesis - Iterator Age         (GetRecords.IteratorAgeMilliseconds — latency)
+  4. Kinesis - Throttling           (ReadProvisionedThroughputExceeded, WriteProvisionedThroughputExceeded)
+
+Log Group: /aws/kinesisfirehose/aws-progressive-labs (7-day retention)
+
+IAM ROLES CREATED:
+  aws-progressive-labs-firehose-delivery-role  (S3FullAccess, KinesisReadOnly, CloudWatchFullAccess)
+  aws-progressive-labs-data-engineer-role
+  aws-progressive-labs-glue-service-role
+  aws-progressive-labs-lambda-execution-role
+  aws-progressive-labs-redshift-role
+  aws-progressive-labs-analyst-readonly-role
+  aws-progressive-labs-step-functions-role
+
+S3 BACKUP:
+Location:  s3://data-lake-prod-683620639942/streaming-data/
+Format:    GZIP-compressed NDJSON (newline-delimited JSON)
+Structure: streaming-data/year=YYYY/month=MM/day=DD/<timestamp>-<uuid>
+Note:      Files appear ~60 seconds after producer runs (buffer interval)
+           Decompress with: gunzip <file>.gz  or  zcat <file>.gz
+
+TERRAFORM:
+  terraform init      -- initializes providers and modules
+  terraform validate  -- Success
+  terraform plan      -- 42 resources planned
+  terraform apply     -- 42 resources created (apply complete 2026-05-12)
+  terraform destroy   -- run when done to avoid costs
+
+COST ESTIMATE:
+  Kinesis shards:  4 x $0.015/hr = $0.06/hr
+  Firehose:        $0.03 per 1M records (negligible for lab)
+  S3 storage:      < $0.01
+  Total:           ~$0.06/hr while stream is ACTIVE
+
+TEARDOWN (run immediately after lab to save costs):
+  terraform destroy -auto-approve
+
+SUCCESS CRITERIA ACHIEVED:
+  [x] Kinesis Data Stream created (4 shards)
+  [x] Kinesis Firehose created
+  [x] Firehose connected to S3
+  [x] Python producer script created
+  [x] Producer sends events to Kinesis
+  [x] Python consumer script created
+  [x] Consumer reads events from Kinesis
+  [x] Producer and consumer can run simultaneously
+  [x] CloudWatch metrics visible
+  [x] CloudWatch dashboard created (4 widgets)
+  [x] S3 delivery path configured (streaming-data/)
+  [x] All infrastructure managed via Terraform IaC
