@@ -1,63 +1,99 @@
-"""
-Kinesis Data Stream producer — sends simulated user-event records.
-
-Usage:
-    python kinesis_producer.py --stream aws-progressive-labs-user-events \
-        --region us-east-1 --records 100 --interval 0.1
-"""
-
 import argparse
-import json
-import random
-import time
-import uuid
-from datetime import datetime, timezone
-
 import boto3
+import json
+import time
+from datetime import datetime
+import random
 
-EVENTS = ["page_view", "add_to_cart", "purchase", "search", "login", "logout"]
-COUNTRIES = ["Ghana", "Nigeria", "Kenya", "Senegal", "Ethiopia", "South Africa"]
+USER_IDS = ['user_001', 'user_002', 'user_003', 'user_004', 'user_005']
+
+EVENTS = [
+    'play', 'pause', 'resume', 'seek_forward', 'seek_backward',
+    'stop', 'like', 'dislike', 'share'
+]
+
+CONTENT = [
+    'Stranger Things',
+    'The Crown',
+    'Bridgerton',
+    'The Witcher',
+    'Black Mirror'
+]
 
 
 def generate_event():
     return {
-        "event_id": str(uuid.uuid4()),
-        "user_id": f"user_{random.randint(1000, 9999)}",
-        "event_type": random.choice(EVENTS),
-        "country": random.choice(COUNTRIES),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "session_id": str(uuid.uuid4()),
-        "value": round(random.uniform(0, 500), 2),
+        'timestamp': datetime.now().isoformat(),
+        'user_id': random.choice(USER_IDS),
+        'event_type': random.choice(EVENTS),
+        'content': random.choice(CONTENT),
+        'duration_seconds': random.randint(1, 3600),
+        'device': random.choice(['web', 'mobile', 'tv']),
+        'region': random.choice(['us-east', 'us-west', 'eu-west', 'ap-southeast'])
     }
 
 
-def produce(stream_name: str, region: str, count: int, interval: float):
-    client = boto3.client("kinesis", region_name=region)
-    sent = 0
-
-    print(f"Sending {count} records to stream '{stream_name}' ...")
-
-    for i in range(count):
-        event = generate_event()
-        client.put_record(
+def send_to_kinesis(kinesis_client, stream_name, event):
+    try:
+        kinesis_client.put_record(
             StreamName=stream_name,
-            Data=json.dumps(event).encode("utf-8"),
-            PartitionKey=event["user_id"],
+            Data=json.dumps(event),
+            PartitionKey=event['user_id']
         )
-        sent += 1
-        if sent % 10 == 0:
-            print(f"  Sent {sent}/{count} records")
-        time.sleep(interval)
-
-    print(f"Done. Total records sent: {sent}")
+        return True
+    except Exception as e:
+        print(f"Error sending to Kinesis: {e}")
+        return False
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Kinesis producer")
-    parser.add_argument("--stream", required=True, help="Kinesis stream name")
-    parser.add_argument("--region", default="us-east-1")
-    parser.add_argument("--records", type=int, default=50)
-    parser.add_argument("--interval", type=float, default=0.1, help="Seconds between records")
+def main():
+    parser = argparse.ArgumentParser(description='Kinesis event producer')
+    parser.add_argument('--stream', default='aws-progressive-labs-user-events',
+                        help='Kinesis stream name')
+    parser.add_argument('--region', default='us-east-1',
+                        help='AWS region')
+    parser.add_argument('--records', type=int, default=0,
+                        help='Number of records to send (0 = run indefinitely)')
+    parser.add_argument('--interval', type=float, default=0.2,
+                        help='Seconds between events (default: 0.2 = 5 events/sec)')
     args = parser.parse_args()
 
-    produce(args.stream, args.region, args.records, args.interval)
+    kinesis = boto3.client('kinesis', region_name=args.region)
+
+    print(f"Starting producer... Sending to stream: {args.stream}")
+    print(f"Rate: {1/args.interval:.1f} events/sec | Records: {'unlimited' if args.records == 0 else args.records}")
+    print("Press Ctrl+C to stop\n")
+
+    event_count = 0
+    start_time = time.time()
+
+    try:
+        while True:
+            event = generate_event()
+
+            if send_to_kinesis(kinesis, args.stream, event):
+                event_count += 1
+
+                if event_count % 10 == 0:
+                    elapsed = time.time() - start_time
+                    rate = event_count / elapsed
+                    print(f"[{event_count}] Sent: {event['event_type']} "
+                          f"by {event['user_id']} "
+                          f"({rate:.1f} events/sec)")
+
+            if args.records > 0 and event_count >= args.records:
+                break
+
+            time.sleep(args.interval)
+
+    except KeyboardInterrupt:
+        pass
+
+    elapsed = time.time() - start_time
+    print(f"\n\nStopped. Total events sent: {event_count}")
+    print(f"Total time: {elapsed:.1f} seconds")
+    print(f"Average rate: {event_count/elapsed:.1f} events/second")
+
+
+if __name__ == '__main__':
+    main()
