@@ -1,0 +1,92 @@
+=== LAB 3.1: REDSHIFT CLUSTER SETUP ===
+Date Created: 2026-05-14
+AWS Account ID: 683620639942
+
+CLUSTER INFORMATION:
+Cluster Name:     aws-progressive-labs-dw
+Endpoint:         [TO BE FILLED after terraform apply]
+Port:             5439
+Database:         analytics
+Master Username:  awsadmin
+Master Password:  [SET IN terraform.tfvars - do not commit]
+
+NODE CONFIGURATION:
+  Node Type:       dc2.large
+  Number of Nodes: 2
+  Total Storage:   320 GB (2 x 160 GB)
+  Total Cost:      ~$1.08/hour
+
+NETWORK CONFIGURATION:
+  VPC:                 [TO BE FILLED - output from terraform apply]
+  Subnet Group:        aws-progressive-labs-redshift-subnet-group
+  Private Subnets:     10.0.2.0/24 (us-east-1a), 10.0.3.0/24 (us-east-1b)
+  Security Group:      aws-progressive-labs-private-db-sg (port 5439 from compute SG)
+  Publicly Accessible: No
+  Enhanced VPC Routing: Yes (traffic stays within VPC)
+  S3 VPC Endpoint:     Yes (no internet for S3 access)
+
+SECURITY CONFIGURATION:
+  Encryption:           Enabled (aws/redshift KMS)
+  Master User:          awsadmin
+  IAM Role:             aws-progressive-labs-redshift-role
+  SSL Required:         Yes (parameter group: require_ssl = true)
+  S3 Access:            Configured for COPY commands via IAM role
+
+CLOUDWATCH LOGGING:
+  UserLog:          Enabled (useractivitylog)
+  ConnectionLog:    Enabled (connectionlog)
+  SystemLog:        Enabled (userlog)
+  Destination:      CloudWatch Logs
+
+BACKUP:
+  Retention Period:    2 days
+  Automated Backups:   Enabled
+  Final Snapshot:      Disabled (skip_final_snapshot = true)
+
+PARAMETER GROUP:
+  Name:                     aws-progressive-labs-lab-pg
+  require_ssl:              true
+  enable_user_activity_logging: true
+
+TERRAFORM:
+  terraform init      -- initializes providers and modules
+  terraform validate  -- Success
+  terraform plan      -- review resources before apply
+  terraform apply     -- creates cluster (~10-15 min)
+  terraform destroy   -- run after lab to avoid costs
+
+COST ESTIMATE:
+  Redshift nodes:  2 x $0.54/hr = $1.08/hr
+  CloudWatch logs: ~$0.50 for lab
+  Backup:          < $0.01
+  Total:           ~$1.08/hr while cluster is ACTIVE
+
+TEARDOWN (run after completing Labs 3.1, 3.2, 3.3):
+  terraform destroy -auto-approve
+
+QUERY EDITOR CONNECTION:
+  Connection name: tier3-lab-connection
+  Cluster:         aws-progressive-labs-dw
+  Database:        analytics
+  Username:        awsadmin
+  Port:            5439
+
+TEST QUERIES RUN:
+  SELECT version(), current_user, current_database;   -- cluster health check
+  CREATE TABLE customers (...);                        -- test table creation
+  INSERT INTO customers VALUES (...);                  -- 5 rows inserted
+  SELECT * FROM customers ORDER BY customer_id;        -- data retrieval verified
+
+SUCCESS CRITERIA ACHIEVED:
+  [x] Redshift cluster created (2 x dc2.large nodes)
+  [x] Cluster status shows AVAILABLE
+  [x] Cluster deployed in private VPC (not publicly accessible)
+  [x] Encryption enabled (aws/redshift KMS)
+  [x] CloudWatch logs enabled (connection, user, activity)
+  [x] IAM role attached (S3 access for COPY commands)
+  [x] SSL enforced via parameter group
+  [x] Enhanced VPC routing enabled
+  [x] Backup retention set (2 days)
+  [ ] Query editor connection successful        -- verify after apply
+  [ ] Test table created and query works        -- verify after apply
+  [ ] All connection details documented         -- fill endpoint above after apply

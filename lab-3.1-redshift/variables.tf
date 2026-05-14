@@ -26,7 +26,7 @@ variable "redshift_master_password" {
 
 variable "redshift_master_username" {
   type    = string
-  default = "admin"
+  default = "awsadmin"
 }
 
 variable "redshift_node_type" {
@@ -36,5 +36,5 @@ variable "redshift_node_type" {
 
 variable "redshift_number_of_nodes" {
   type    = number
-  default = 1
+  default = 2
 }

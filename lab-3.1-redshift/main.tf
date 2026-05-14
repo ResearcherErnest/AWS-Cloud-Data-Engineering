@@ -53,7 +53,7 @@ resource "aws_redshift_subnet_group" "private" {
 
 resource "aws_redshift_cluster" "data_warehouse" {
   cluster_identifier        = "${var.project_name}-dw"
-  database_name             = "datawarehouse"
+  database_name             = "analytics"
   master_username           = var.redshift_master_username
   master_password           = var.redshift_master_password
   node_type                 = var.redshift_node_type
@@ -64,15 +64,16 @@ resource "aws_redshift_cluster" "data_warehouse" {
   cluster_parameter_group_name = aws_redshift_parameter_group.lab.name
   iam_roles                 = [module.iam.redshift_role_arn]
 
-  publicly_accessible  = false
-  encrypted            = true
-  skip_final_snapshot  = true
-  enhanced_vpc_routing = true
+  publicly_accessible                  = false
+  encrypted                            = true
+  skip_final_snapshot                  = true
+  enhanced_vpc_routing                 = true
+  automated_snapshot_retention_period  = 2
 
   logging {
-    enable        = true
-    bucket_name   = "data-lake-prod-logs-${var.aws_account_id}"
-    s3_key_prefix = "redshift-audit-logs/"
+    enable               = true
+    log_destination_type = "cloudwatch"
+    log_exports          = ["connectionlog", "userlog", "useractivitylog"]
   }
 
   tags = { Name = "${var.project_name}-dw" }
