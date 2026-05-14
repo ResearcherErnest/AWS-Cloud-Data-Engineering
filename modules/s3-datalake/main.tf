@@ -119,7 +119,7 @@ resource "aws_s3_bucket_policy" "data_lake" {
         Action    = "s3:PutObject"
         Resource  = "${aws_s3_bucket.data_lake.arn}/*"
         Condition = {
-          StringNotEquals = {
+          StringNotEqualsIfExists = {
             "s3:x-amz-server-side-encryption" = ["aws:kms", "AES256"]
           }
         }
@@ -142,7 +142,7 @@ resource "aws_s3_bucket_policy" "data_lake" {
 # --- Folder prefixes ---
 
 resource "aws_s3_object" "folders" {
-  for_each = toset(["raw/", "processed/", "curated/", "temp/", "archive/"])
+  for_each = toset(["raw/", "processed/", "curated/", "temp/", "archive/", "streaming-data/"])
   bucket   = aws_s3_bucket.data_lake.id
   key      = each.value
   content  = ""
