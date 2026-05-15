@@ -36,13 +36,19 @@ resource "aws_redshift_subnet_group" "private" {
   subnet_ids = module.vpc.private_subnet_id_list
 }
 
+locals {
+  cluster_type    = var.redshift_number_of_nodes > 1 ? "multi-node" : "single-node"
+  number_of_nodes = var.redshift_number_of_nodes > 1 ? var.redshift_number_of_nodes : null
+}
+
 resource "aws_redshift_cluster" "data_warehouse" {
   cluster_identifier           = "${var.project_name}-dw-32"
   database_name                = "datawarehouse"
   master_username              = var.redshift_master_username
   master_password              = var.redshift_master_password
-  node_type                    = "dc2.large"
-  cluster_type                 = "single-node"
+  node_type                    = var.redshift_node_type
+  cluster_type                 = local.cluster_type
+  number_of_nodes              = local.number_of_nodes
   cluster_subnet_group_name    = aws_redshift_subnet_group.private.name
   vpc_security_group_ids       = [module.security_groups.private_db_sg_id]
   cluster_parameter_group_name = aws_redshift_parameter_group.lab.name

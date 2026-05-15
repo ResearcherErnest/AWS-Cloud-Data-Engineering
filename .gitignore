@@ -51,3 +51,6 @@ CDEM*/
 
 # Claude project files
 .claude/
+
+# Generated sample data (produced by generate_data.py — run the script, don't commit output)
+lab-3.2-redshift-copy/data/
