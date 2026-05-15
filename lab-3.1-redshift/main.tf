@@ -70,11 +70,13 @@ resource "aws_redshift_cluster" "data_warehouse" {
   enhanced_vpc_routing                 = true
   automated_snapshot_retention_period  = 2
 
-  logging {
-    enable               = true
-    log_destination_type = "cloudwatch"
-    log_exports          = ["connectionlog", "userlog", "useractivitylog"]
-  }
-
   tags = { Name = "${var.project_name}-dw" }
+}
+
+# --- Redshift CloudWatch logging (separate resource replaces deprecated inline block) ---
+
+resource "aws_redshift_logging" "data_warehouse" {
+  cluster_identifier   = aws_redshift_cluster.data_warehouse.cluster_identifier
+  log_destination_type = "cloudwatch"
+  log_exports          = ["connectionlog", "userlog", "useractivitylog"]
 }

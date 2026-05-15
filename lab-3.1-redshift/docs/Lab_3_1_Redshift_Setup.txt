@@ -11,10 +11,10 @@ Master Username:  awsadmin
 Master Password:  [SET IN terraform.tfvars - do not commit]
 
 NODE CONFIGURATION:
-  Node Type:       dc2.large
+  Node Type:       ra3.xlplus
   Number of Nodes: 2
-  Total Storage:   320 GB (2 x 160 GB)
-  Total Cost:      ~$1.08/hour
+  Total Storage:   Managed storage (ra3 uses S3-backed storage)
+  Total Cost:      ~$2.18/hour (2 x $1.086/hr)
 
 NETWORK CONFIGURATION:
   VPC:                 [TO BE FILLED - output from terraform apply]

@@ -31,7 +31,7 @@ variable "redshift_master_username" {
 
 variable "redshift_node_type" {
   type    = string
-  default = "dc2.large"
+  default = "ra3.xlplus"
 }
 
 variable "redshift_number_of_nodes" {
