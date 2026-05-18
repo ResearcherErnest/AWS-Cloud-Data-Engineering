@@ -1,5 +1,5 @@
 output "redshift_endpoint" {
-  value = "${aws_redshift_cluster.data_warehouse.endpoint}:${aws_redshift_cluster.data_warehouse.port}"
+  value = aws_redshift_cluster.data_warehouse.endpoint
 }
 
 output "redshift_cluster_id" {
