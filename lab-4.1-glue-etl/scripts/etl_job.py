@@ -1,10 +1,10 @@
 """
-Glue ETL job: read CSV from raw/, transform, write Parquet to processed/.
+Glue ETL job: read messy CSV from raw/customers/, clean and standardize, write Parquet to processed/customers/.
 
 Job parameters (set via --default_arguments in Terraform):
-  --SOURCE_PATH   s3://bucket/raw/
-  --TARGET_PATH   s3://bucket/processed/
-  --DATABASE_NAME aws_progressive_labs_processed
+  --SOURCE_PATH   s3://bucket/raw/customers/
+  --TARGET_PATH   s3://bucket/processed/customers/
+  --DATABASE_NAME aws-progressive-labs_processed
 """
 
 import sys
@@ -13,8 +13,7 @@ from awsglue.job import Job
 from awsglue.transforms import *
 from awsglue.utils import getResolvedOptions
 from pyspark.context import SparkContext
-from pyspark.sql import functions as F
-from pyspark.sql.types import IntegerType, DateType, DecimalType
+from pyspark.sql.functions import coalesce, col, current_timestamp, lit, lower, to_date, upper
 
 args = getResolvedOptions(
     sys.argv,
@@ -22,33 +21,67 @@ args = getResolvedOptions(
 )
 
 sc = SparkContext()
+# Required: IAM policy denies PutObject without SSE header (DenyUnencryptedUploads)
+sc._jsc.hadoopConfiguration().set("fs.s3.enableServerSideEncryption", "true")
+sc._jsc.hadoopConfiguration().set("fs.s3.serverSideEncryptionAlgorithm", "AES256")
+sc._jsc.hadoopConfiguration().set("fs.s3a.server-side-encryption-algorithm", "AES256")
 glueContext = GlueContext(sc)
 spark = glueContext.spark_session
 job = Job(glueContext)
 job.init(args["JOB_NAME"], args)
 
-# --- Extract ---
-df = spark.read.option("header", "true").option("inferSchema", "false").csv(args["SOURCE_PATH"])
+print("=" * 60)
+print("CUSTOMER DATA ETL JOB")
+print("=" * 60)
 
-# --- Transform ---
-df_clean = (
-    df.withColumnRenamed("customer_id", "customer_id")
-      .withColumn("customer_id", F.col("customer_id").cast(IntegerType()))
-      .withColumn("signup_date", F.to_date(F.col("signup_date"), "yyyy-MM-dd"))
-      .withColumn("first_name", F.trim(F.col("first_name")))
-      .withColumn("last_name", F.trim(F.col("last_name")))
-      .withColumn("email", F.lower(F.trim(F.col("email"))))
-      .withColumn("country", F.trim(F.col("country")))
-      .withColumn("plan", F.lower(F.trim(F.col("plan"))))
-      # Derived columns
-      .withColumn("full_name", F.concat_ws(" ", F.col("first_name"), F.col("last_name")))
-      .withColumn("signup_year", F.year(F.col("signup_date")))
-      .withColumn("signup_month", F.month(F.col("signup_date")))
-      .filter(F.col("customer_id").isNotNull())
-)
+try:
+    # --- Extract ---
+    print("\n[1/3] EXTRACT: Reading raw customer data...")
+    df = spark.read.csv(args["SOURCE_PATH"], header=True, inferSchema=True)
+    initial_count = df.count()
+    print(f"✓ Rows read: {initial_count}")
 
-# --- Load (Parquet, partitioned by plan) ---
-df_clean.write.mode("overwrite").partitionBy("plan").parquet(args["TARGET_PATH"])
+    # --- Transform ---
+    print("\n[2/3] TRANSFORM: Cleaning and enriching data...")
 
-print(f"ETL complete. Rows processed: {df_clean.count()}")
-job.commit()
+    df_deduped = df.dropDuplicates(["customer_id"])
+    dedupe_count = df_deduped.count()
+    duplicates_removed = initial_count - dedupe_count
+    print(f"✓ Duplicates removed: {duplicates_removed}")
+    print(f"✓ Rows after deduplication: {dedupe_count}")
+
+    df_clean = (
+        df_deduped
+        .withColumn("email", lower(col("email")))
+        .withColumn("country", upper(col("country")))
+        .withColumn("status", coalesce(col("status"), lit("unknown")))
+        .withColumn("signup_date", to_date(col("signup_date"), "yyyy-MM-dd"))
+        .withColumn("processed_at", current_timestamp())
+        .withColumn("data_quality_score", lit(0.95))
+    )
+    print("✓ Standardization complete")
+    print("✓ Metadata columns added")
+
+    # --- Load ---
+    print("\n[3/3] LOAD: Writing processed data to S3...")
+    df_clean.write.mode("overwrite").parquet(args["TARGET_PATH"])
+    final_count = df_clean.count()
+    print(f"✓ Rows written: {final_count}")
+    print(f"✓ Output path: {args['TARGET_PATH']}")
+
+    print("\n" + "=" * 60)
+    print("SAMPLE OF TRANSFORMED DATA (first 5 rows)")
+    print("=" * 60)
+    df_clean.show(5, truncate=False)
+
+    print("\n" + "=" * 60)
+    print("JOB COMPLETED SUCCESSFULLY ✓")
+    print("=" * 60)
+
+except Exception as e:
+    print(f"\n✗ ERROR: {str(e)}")
+    print("Check CloudWatch logs for details")
+    raise
+
+finally:
+    job.commit()
