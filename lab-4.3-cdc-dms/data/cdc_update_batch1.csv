@@ -1,0 +1,4 @@
+operation,order_id,customer_id,order_date,total_amount,status,prev_status
+U,3,103,2024-01-17,79.99,completed,shipped
+U,4,104,2024-01-18,199.99,completed,processing
+U,6,106,2024-01-20,89.99,completed,shipped

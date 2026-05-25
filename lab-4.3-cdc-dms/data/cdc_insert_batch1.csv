@@ -1,0 +1,4 @@
+operation,order_id,customer_id,order_date,total_amount,status
+I,11,111,2024-02-01,119.99,processing
+I,12,112,2024-02-02,139.99,processing
+I,13,113,2024-02-03,99.99,processing
