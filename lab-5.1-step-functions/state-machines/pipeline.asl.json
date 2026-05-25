@@ -1,13 +1,12 @@
 {
-  "Comment": "Data pipeline: Validate -> Run ETL -> Notify",
+  "Comment": "Data Pipeline Orchestration Workflow",
   "StartAt": "ValidateInput",
   "States": {
     "ValidateInput": {
       "Type": "Task",
       "Resource": "${validate_lambda_arn}",
-      "Comment": "Check that source S3 path exists and has files",
       "ResultPath": "$.validation",
-      "Next": "ValidationPassed?",
+      "Next": "CheckIfValid",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
@@ -16,77 +15,123 @@
         }
       ]
     },
-    "ValidationPassed?": {
+    "CheckIfValid": {
       "Type": "Choice",
       "Choices": [
         {
           "Variable": "$.validation.valid",
           "BooleanEquals": true,
-          "Next": "RunETL"
+          "Next": "RunGlueJob"
         }
       ],
       "Default": "ValidationFailed"
     },
-    "RunETL": {
+    "RunGlueJob": {
       "Type": "Task",
-      "Resource": "${run_etl_lambda_arn}",
-      "Comment": "Trigger the Glue PySpark job and wait for completion",
-      "ResultPath": "$.etl",
-      "TimeoutSeconds": 1800,
-      "Next": "ETLSucceeded?",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName.$": "$.target_glue_job"
+      },
+      "ResultPath": "$.glue",
+      "Retry": [
+        {
+          "ErrorEquals": ["States.TaskFailed"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 1.0
+        }
+      ],
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
-          "Next": "ETLFailed",
+          "Next": "GlueFailed",
+          "ResultPath": "$.error"
+        }
+      ],
+      "Next": "RunQualityCheck"
+    },
+    "RunQualityCheck": {
+      "Type": "Task",
+      "Resource": "${quality_check_lambda_arn}",
+      "ResultPath": "$.quality",
+      "Next": "CheckQuality",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "QualityFailed",
           "ResultPath": "$.error"
         }
       ]
     },
-    "ETLSucceeded?": {
+    "CheckQuality": {
       "Type": "Choice",
       "Choices": [
         {
-          "Variable": "$.etl.status",
-          "StringEquals": "SUCCEEDED",
+          "Variable": "$.quality.all_checks_passed",
+          "BooleanEquals": true,
           "Next": "NotifySuccess"
         }
       ],
-      "Default": "ETLFailed"
+      "Default": "QualityFailed"
     },
     "NotifySuccess": {
       "Type": "Task",
-      "Resource": "${notify_lambda_arn}",
+      "Resource": "arn:aws:states:::sns:publish",
       "Parameters": {
+        "TopicArn": "${sns_success_arn}",
+        "Subject": "Pipeline Success",
+        "Message": "Data pipeline completed successfully"
+      },
+      "ResultPath": null,
+      "Next": "LogExecution"
+    },
+    "LogExecution": {
+      "Type": "Task",
+      "Resource": "${log_execution_lambda_arn}",
+      "Parameters": {
+        "execution_id.$": "$$.Execution.Name",
         "status": "SUCCESS",
-        "message": "Data pipeline completed successfully",
-        "input.$": "$"
+        "pipeline_input.$": "$"
       },
       "End": true
     },
     "ValidationFailed": {
       "Type": "Task",
-      "Resource": "${notify_lambda_arn}",
+      "Resource": "arn:aws:states:::sns:publish",
       "Parameters": {
-        "status": "FAILED",
-        "stage": "validation",
-        "input.$": "$"
+        "TopicArn": "${sns_failure_arn}",
+        "Subject": "Pipeline Failure: Validation",
+        "Message": "Pipeline failed at validation step — check input fields"
       },
-      "Next": "PipelineFailed"
+      "ResultPath": null,
+      "Next": "WorkflowFailed"
     },
-    "ETLFailed": {
+    "GlueFailed": {
       "Type": "Task",
-      "Resource": "${notify_lambda_arn}",
+      "Resource": "arn:aws:states:::sns:publish",
       "Parameters": {
-        "status": "FAILED",
-        "stage": "etl",
-        "input.$": "$"
+        "TopicArn": "${sns_failure_arn}",
+        "Subject": "Pipeline Failure: Glue Job",
+        "Message": "Glue job failed after 2 retries — check job logs"
       },
-      "Next": "PipelineFailed"
+      "ResultPath": null,
+      "Next": "WorkflowFailed"
     },
-    "PipelineFailed": {
+    "QualityFailed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${sns_failure_arn}",
+        "Subject": "Pipeline Failure: Quality Check",
+        "Message": "Data quality checks failed — review quality check results"
+      },
+      "ResultPath": null,
+      "Next": "WorkflowFailed"
+    },
+    "WorkflowFailed": {
       "Type": "Fail",
-      "Error": "PipelineError",
-      "Cause": "Pipeline execution failed — see CloudWatch logs for details"
+      "Error": "PipelineFailed",
+      "Cause": "One or more pipeline steps failed"
     }
   }
 }

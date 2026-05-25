@@ -1,24 +1,20 @@
-"""Validate that the source S3 path has files available for processing."""
+"""Validate that the pipeline input contains all required fields."""
 
-import boto3
-import os
 
-s3 = boto3.client("s3")
+REQUIRED_FIELDS = ["source_s3_bucket", "source_s3_prefix", "target_glue_job"]
 
 
 def handler(event, context):
-    bucket = event.get("bucket", os.environ.get("BUCKET_NAME", ""))
-    prefix = event.get("prefix", "raw/")
-
-    if not bucket:
-        raise ValueError("bucket not provided")
-
-    response = s3.list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=1)
-    has_files = response.get("KeyCount", 0) > 0
+    for field in REQUIRED_FIELDS:
+        if not event.get(field):
+            return {
+                "valid": False,
+                "error": f"Missing required field: {field}",
+            }
 
     return {
-        "valid": has_files,
-        "bucket": bucket,
-        "prefix": prefix,
-        "message": f"Found files in s3://{bucket}/{prefix}" if has_files else "No files found",
+        "valid": True,
+        "source_s3_bucket": event["source_s3_bucket"],
+        "source_s3_prefix": event["source_s3_prefix"],
+        "target_glue_job": event["target_glue_job"],
     }
