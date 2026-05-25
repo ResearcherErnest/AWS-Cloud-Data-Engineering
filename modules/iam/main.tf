@@ -143,7 +143,7 @@ resource "aws_iam_role_policy_attachment" "analyst_readonly_policies" {
 
 resource "aws_iam_policy" "datalake_bucket_access" {
   name        = "${var.project_name}-datalake-bucket-access"
-  description = "Allow data-lake-* S3 access; deny unencrypted uploads"
+  description = "Allow data-lake-* S3 access"
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -159,17 +159,6 @@ resource "aws_iam_policy" "datalake_bucket_access" {
           local.bucket_pattern,
           "${local.bucket_pattern}/*",
         ]
-      },
-      {
-        Sid      = "DenyUnencryptedUploads"
-        Effect   = "Deny"
-        Action   = "s3:PutObject"
-        Resource = "${local.bucket_pattern}/*"
-        Condition = {
-          StringNotEquals = {
-            "s3:x-amz-server-side-encryption" = ["aws:kms", "AES256"]
-          }
-        }
       },
     ]
   })
