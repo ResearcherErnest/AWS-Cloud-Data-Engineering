@@ -1,16 +1,14 @@
 variable "aws_region" {
-  type    = string
-  default = "us-east-1"
+  description = "Region for all lab resources. MWAA is not available in every region."
+  type        = string
+  default     = "us-east-1"
 }
+
 variable "project_name" {
-  type    = string
-  default = "aws-progressive-labs"
+  description = "Prefix for every resource name. Also used by the DAG to locate the Glue crawler and job — change it in dags/data_pipeline_dag.py too."
+  type        = string
+  default     = "aws-progressive-labs"
 }
-variable "environment" {
-  type    = string
-  default = "lab"
-}
-variable "aws_account_id" {
-  type    = string
-  default = "123456789012"
-}
+
+# NOTE: this lab does not declare `aws_account_id`. The account is resolved at
+# plan time from data.aws_caller_identity.current — see main.tf.

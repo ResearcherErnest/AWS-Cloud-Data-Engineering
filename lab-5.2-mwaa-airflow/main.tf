@@ -41,11 +41,17 @@ resource "aws_s3_bucket_public_access_block" "datalake" {
   restrict_public_buckets = true
 }
 
-# Seed a placeholder object so the S3KeySensor has something to find on first run
+# Seed the raw zone with real sample data.
+#
+# This must be a VALID Parquet file, not an empty placeholder: a zero-byte
+# object still satisfies the S3KeySensor, but spark.read.parquet() then fails
+# on the footer read and the whole DAG dies at run_pyspark_etl. Regenerate with
+# `python scripts/generate_seed_data.py`.
 resource "aws_s3_object" "raw_seed" {
-  bucket  = aws_s3_bucket.datalake.id
-  key     = "raw/seed.parquet"
-  content = ""
+  bucket = aws_s3_bucket.datalake.id
+  key    = "raw/sample_orders.parquet"
+  source = "${path.module}/seed-data/sample_orders.parquet"
+  etag   = filemd5("${path.module}/seed-data/sample_orders.parquet")
 }
 
 # ---------------------------------------------------------------------------
@@ -70,6 +76,12 @@ resource "aws_s3_bucket_public_access_block" "mwaa" {
   restrict_public_buckets = true
 }
 
+# Every object below declares depends_on the versioning resource. Without it
+# Terraform creates the objects and the versioning config in parallel, and if an
+# object wins the race it lands unversioned — `version_id` comes back null,
+# which makes requirements_s3_object_version invalid and fails MWAA creation
+# roughly 25 minutes into the apply.
+
 # Upload DAG files
 resource "aws_s3_object" "dags" {
   for_each = fileset("${path.module}/dags", "*.py")
@@ -79,6 +91,8 @@ resource "aws_s3_object" "dags" {
   source                 = "${path.module}/dags/${each.value}"
   server_side_encryption = "AES256"
   etag                   = filemd5("${path.module}/dags/${each.value}")
+
+  depends_on = [aws_s3_bucket_versioning.mwaa]
 }
 
 # Upload requirements.txt (pins amazon provider version for MWAA)
@@ -87,6 +101,8 @@ resource "aws_s3_object" "requirements" {
   key    = "requirements.txt"
   source = "${path.module}/requirements.txt"
   etag   = filemd5("${path.module}/requirements.txt")
+
+  depends_on = [aws_s3_bucket_versioning.mwaa]
 }
 
 # Upload PySpark ETL script used by the Glue job
@@ -95,6 +111,8 @@ resource "aws_s3_object" "etl_script" {
   key    = "scripts/pyspark_etl.py"
   source = "${path.module}/scripts/pyspark_etl.py"
   etag   = filemd5("${path.module}/scripts/pyspark_etl.py")
+
+  depends_on = [aws_s3_bucket_versioning.mwaa]
 }
 
 # ---------------------------------------------------------------------------

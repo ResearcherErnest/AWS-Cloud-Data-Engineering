@@ -1,8 +1,16 @@
 """
 Airflow DAG: Daily data pipeline
-  Prerequisites -> Wait for S3 data -> [Crawl + ETL parallel]
-  -> Validate -> Quality checks (5 parallel) -> Redshift copy
-  -> Metadata update -> Log success
+
+  check_prerequisites
+    -> wait_for_new_data (S3KeySensor on raw/)
+    -> [crawl_raw_data, run_pyspark_etl]   (parallel: catalog + transform)
+    -> validate_processed_output
+    -> 5 parallel quality checks
+    -> update_metadata
+    -> log_execution_success
+
+The crawler and the ETL job run in parallel because they touch different
+prefixes: the crawler catalogs raw/, the Glue job writes processed/.
 """
 
 import os
@@ -47,14 +55,24 @@ def check_prerequisites(**_context):
     return {"status": "prerequisites_met"}
 
 
-def validate_extracted_data(**_context):
+def validate_processed_output(**_context):
+    """Confirm the ETL actually wrote something.
+
+    This checks processed/, not raw/ — the sensor upstream already proved raw/
+    is populated, so re-checking it here would pass even when the Glue job
+    produced no output.
+    """
     s3 = boto3.client("s3")
-    resp = s3.list_objects_v2(Bucket=DATALAKE_BUCKET, Prefix="raw/", MaxKeys=1)
-    count = resp.get("KeyCount", 0)
-    if count == 0:
-        raise AirflowException(f"No files in s3://{DATALAKE_BUCKET}/raw/ — nothing to process")
-    print(f"Validation passed: {count}+ objects found in raw/")
-    return {"status": "validation_passed"}
+    resp = s3.list_objects_v2(Bucket=DATALAKE_BUCKET, Prefix="processed/")
+    data_objects = [o for o in resp.get("Contents", []) if o["Size"] > 0]
+
+    if not data_objects:
+        raise AirflowException(
+            f"ETL produced no output in s3://{DATALAKE_BUCKET}/processed/ — "
+            "check the Glue job run in the AWS console"
+        )
+    print(f"Validation passed: {len(data_objects)} non-empty objects in processed/")
+    return {"status": "validation_passed", "object_count": len(data_objects)}
 
 
 def make_quality_check(check_name):
@@ -141,8 +159,8 @@ with DAG(
 
     # 4. Validate output exists after ETL
     validate = PythonOperator(
-        task_id="validate_extracted_data",
-        python_callable=validate_extracted_data,
+        task_id="validate_processed_output",
+        python_callable=validate_processed_output,
     )
 
     # 5. Five parallel data quality checks
