@@ -1,8 +1,19 @@
-># AWS Data Engineering: Progressive Labs (Terraform IaC)
+# AWS Data Engineering: Progressive Labs (Terraform IaC)
 
 Infrastructure-as-Code implementation of 16 AWS data engineering labs and 2 capstone challenges.
-All resources are managed by Terraform, follow the AWS Well-Architected Framework, and include
-automated teardown to keep costs under **$0.01/hour when idle**.
+All resources are managed by Terraform and follow the AWS Well-Architected Framework.
+
+> **Cost model:** nothing runs between sessions. Each lab is deployed with
+> `terraform apply`, completed, and torn down with `terraform destroy` — so idle
+> cost is **$0.00 only once a lab is destroyed**. While a lab is up you pay its
+> hourly rate in full (see the table below); several are far from free, and
+> Lab 5.2 alone is ~$0.54/hr. Destroy every lab before you walk away.
+
+## Repository Branches
+
+Each lab lives on its own branch. `main` is the default branch and holds only the
+shared `modules/`, this README, and the implementation plan — **the lab code is
+not merged into it**. Check out the branch for the lab you want (see the table).
 
 ## Prerequisites
 
@@ -34,7 +45,7 @@ aws sts get-caller-identity   # verify identity before running any lab
 | 4.2 | Schema Evolution and Versioning | `lab/4.2-schema-evolution` | Glue, Schema Registry | $0.44 |
 | 4.3 | CDC with DMS + Incremental Loading | `lab/4.3-cdc-dms` | DMS, RDS | $0.05 |
 | 5.1 | Step Functions Orchestration | `lab/5.1-step-functions` | Step Functions, Lambda | $0.00 |
-| 5.2 | Apache Airflow on MWAA | `lab/5.2-mwaa-airflow` | MWAA | $0.49 |
+| 5.2 | Apache Airflow on MWAA | `lab/5.2-mwaa-airflow` | MWAA, Glue | **$0.54** |
 | 6.1 | Delta Lake — ACID Transactions | `lab/6.1-delta-lake` | EMR | $0.10 |
 | 6.2 | Lambda + DynamoDB Real-Time Analytics | `lab/6.2-lambda-dynamodb` | Lambda, DynamoDB, API GW | $0.00 |
 | C-1 | **Challenge**: Streaming Telemetry | `challenge/streaming-telemetry` | Kinesis Firehose, Glue | $0.02 |
@@ -75,11 +86,11 @@ AWS/
 git checkout lab/X.X-name
 cd lab-X.X-name/
 cp terraform.tfvars.example terraform.tfvars
-# edit terraform.tfvars — set aws_account_id
+# review terraform.tfvars — most labs work with the defaults as-is
 
 terraform init
 terraform validate
-terraform plan
+terraform plan          # free; always read this before applying
 terraform apply
 
 # --- complete the lab objectives ---
@@ -93,8 +104,18 @@ terraform destroy -auto-approve
 |-----|------|-----------|
 | 1.2 | NAT Gateway $0.045/hr | `enable_nat_gateway = false` by default |
 | 3.1–3.3 | Redshift $0.25/hr | Destroy immediately after each session |
-| 5.2 | MWAA $0.49/hr | Destroy within minutes of completing the lab |
+| **5.2** | **MWAA $0.49/hr + NAT $0.045/hr = ~$0.54/hr (~$390/mo).** Billing starts at `CREATING`, and the 25-min provisioning wait is billable. MWAA cannot be paused. | Destroy within minutes of finishing. Verify with `aws mwaa list-environments` |
 | 6.1 | EMR varies | Use spot instances; destroy immediately |
+
+Any lab that builds a NAT Gateway adds $0.045/hr on top of its headline rate, and
+an Elastic IP that is allocated but unassociated bills ~$0.005/hr even after the
+NAT is gone. After every teardown:
+
+```bash
+aws ec2 describe-addresses --query 'Addresses[?AssociationId==null].AllocationId'
+```
+
+Set an AWS Budgets alert before starting Lab 5.2 or Labs 3.1–3.3.
 
 ## Tagging Strategy
 
